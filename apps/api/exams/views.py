@@ -61,7 +61,8 @@ class ExamListView(generics.ListAPIView):
             if skill not in Exam.Skill.values:
                 raise ValidationError({"skill": "Compétence inconnue."})
             queryset = queryset.filter(skill=skill)
-        return queryset
+        # Ordre explicite : Django ignore l’ordre par défaut du modèle quand la requête regroupe (Count, Sum).
+        return queryset.order_by("slug", "-version")
 
 
 class ExamDetailView(generics.RetrieveAPIView):

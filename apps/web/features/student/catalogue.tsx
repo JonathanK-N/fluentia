@@ -9,6 +9,8 @@ import { useSession } from "../../lib/session";
 import { attemptHref } from "./content";
 
 type Skill = "reading" | "listening";
+const byTitle = new Intl.Collator("fr", { numeric: true, sensitivity: "base" });
+
 export function Catalogue({ skill, title = "Vos séries", emptyText }: { skill?: Skill; title?: string; emptyText?: string }) {
   const [exams, setExams] = useState<Exam[] | null>(null);
   const [error, setError] = useState("");
@@ -35,7 +37,8 @@ export function Catalogue({ skill, title = "Vos séries", emptyText }: { skill?:
     return () => { active = false; };
   }, [offset, skill]);
   // Les séries d’entraînement ne sont plus proposées : seulement les simulations au format de l’examen.
-  const visible = exams?.filter(exam => exam.mode === "simulation");
+  // Ordre du titre, nombres compris : « Test 2 » avant « Test 10 ».
+  const visible = exams?.filter(exam => exam.mode === "simulation").sort((a, b) => byTitle.compare(a.title, b.title));
   return <section aria-labelledby="series" className="series">
     <div className="series-head">
       <h2 id="series">{title}</h2>
