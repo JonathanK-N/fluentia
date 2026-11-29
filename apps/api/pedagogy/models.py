@@ -407,6 +407,8 @@ class SpeakingSession(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     # Secondes réservées à l’ouverture, puis secondes réellement parlées à la fin.
     seconds = models.PositiveIntegerField(default=0)
+    # Essai pris sur les essais achetés en plus (et non sur ceux de la formule).
+    extra = models.BooleanField(default=False)
     transcript = models.JSONField(default=list, blank=True)
     result = models.JSONField(null=True, blank=True)
     # Correction de la séance terminée : « pending » à la fin de la tâche, « running » pendant la lecture, « done » ensuite.

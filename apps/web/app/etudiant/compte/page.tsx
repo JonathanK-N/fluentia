@@ -4,7 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { Button } from "../../../components/ui/primitives";
 import { Icon } from "../../../components/app-shell/icons";
-import { api, type Profile } from "../../../lib/student-api";
+import { api, ApiError, type Profile } from "../../../lib/student-api";
 import { initials, useSession } from "../../../lib/session";
 import { SectionTitle, Summary } from "../../../features/student/ui";
 import { FORGOT_EMAIL, PasswordInput } from "../../../features/student/password-input";
@@ -21,7 +21,7 @@ function Switch({ id, label, hint, checked, disabled, onChange, icon }: { id: st
 
 function Connected({ profile, busy, act, setMessage }: { profile: Profile; busy: boolean; act: (work: () => Promise<Profile | null>, done?: string) => void; setMessage: (value: string) => void }) {
   const sub = profile.subscription;
-  const badge = { premium: "Membre Premium", expired: "Premium expiré", free: "Formule gratuite" }[sub.status];
+  const premium = sub.status === "premium";
   const days = `${sub.days_remaining} ${sub.days_remaining > 1 ? "jours" : "jour"}`;
   function prefer(field: "live_correction" | "answer_sound", value: boolean) {
     act(() => api<Profile>("auth/profile/", "PATCH", { [field]: value }), "Réglage enregistré.");
@@ -31,20 +31,24 @@ function Connected({ profile, busy, act, setMessage }: { profile: Profile; busy:
       <span className="profile-avatar" aria-hidden="true">{initials(profile)}</span>
       <div><h2 id="identite">{profile.display_name || "Mon profil"}</h2><p>{profile.email}</p></div>
       <div className="profile-banner-actions">
-        <span className="profile-badge" data-status={sub.status}><Icon name="trophy" size={14} />{badge}</span>
+        {premium ? <span className="profile-badge" data-status="premium"><Icon name="trophy" size={14} />Membre Premium</span>
+          : <a className="profile-badge profile-upgrade" href="#formules"><Icon name="trophy" size={14} />{sub.status === "expired" ? "Renouveler mon Premium" : "Passer au Premium"}</a>}
         <button type="button" className="profile-logout" disabled={busy} onClick={() => act(async () => { await api("auth/logout/", "POST"); return null; }, "Vous êtes déconnecté.")}><Icon name="logout" size={15} />Se déconnecter</button>
       </div>
     </section>
     {!profile.email_verified && <div className="app-notice verify-notice"><Icon name="flag" size={18} /><p>Vérifiez votre adresse e-mail pour commencer un exercice.</p>
       <Button variant="secondary" disabled={busy} onClick={() => act(async () => { const data = await api<{ detail: string }>("auth/verification/resend/", "POST"); setMessage(data.detail); return null; })}>Renvoyer le lien de vérification</Button></div>}
     <div id="abonnement" className="anchor-target"><SectionTitle title="Mon abonnement" /></div>
+    {premium && <div className="app-notice premium-notice"><Icon name="trophy" size={18} /><p>Vous avez un abonnement <strong>Premium</strong>{sub.plan_label ? ` (${sub.plan_label.split(" — ")[0]})` : ""}, actif jusqu’au <strong>{sub.premium_until ? longDate(sub.premium_until) : "—"}</strong>.</p></div>}
+    {sub.status === "expired" && <div className="app-notice"><Icon name="clock" size={18} /><p>Votre Premium est terminé. Renouvelez-le pour retrouver l’oral avec l’examinateur IA.</p></div>}
     <Summary label="Mon abonnement" items={[
       { label: "Temps restant", value: sub.status === "premium" ? days : "—", hint: sub.status === "premium" ? "Avant la fin du Premium" : "Aucun Premium en cours" },
       { label: "Valable jusqu’au", value: sub.premium_until ? longDate(sub.premium_until) : "—", hint: sub.status === "premium" ? sub.plan_label ?? "Premium actif" : sub.status === "expired" ? "Premium terminé" : "Formule gratuite" },
-      { label: "Essais d’oral", value: sub.speaking_attempts_left !== null ? `${sub.speaking_attempts_left} sur ${sub.speaking_attempts}` : "—", hint: sub.status === "premium" ? "Une tâche = un essai, jusqu’à la fin de la formule" : "Une tâche 1 offerte sans Premium" },
+      { label: "Essais d’oral", value: sub.speaking_attempts_left !== null ? `${sub.speaking_attempts_left} sur ${sub.speaking_attempts}` : sub.free_trial_left ? "1 offert" : "0",
+        hint: premium ? (sub.extra_attempts_left ? `Dont ${sub.extra_attempts_left} achetés en plus, sans date limite` : "Une tâche = un essai, jusqu’à la fin de la formule") : sub.free_trial_left ? "Une tâche 1 offerte sans Premium" : "Essai offert utilisé : passez au Premium" },
       { label: "Identifiant", value: <span className="summary-email">{profile.email}</span>, hint: "Adresse de connexion" },
     ]} />
-    <PremiumOffers renewing={sub.status !== "free"} active={sub.status === "premium"} setMessage={setMessage} />
+    <PremiumOffers status={sub.status} attemptsLeft={sub.speaking_attempts_left} setMessage={setMessage} />
     <section className="student-card settings-card" aria-labelledby="reglages">
       <div className="card-title"><span className="skill-chip"><Icon name="sliders" size={18} /></span><h2 id="reglages">Réglages d’entraînement</h2></div>
       <p>Pendant les QCM, la correction en direct indique tout de suite si votre réponse est juste. Désactivez-la pour vous mettre en conditions d’examen : rien n’est révélé avant la fin.</p>
@@ -57,7 +61,7 @@ function Connected({ profile, busy, act, setMessage }: { profile: Profile; busy:
   </>;
 }
 
-type Offer = { plan: string; name: string; amount: number; currency: string; days: number; speaking_attempts: number };
+type Offer = { plan: string; name: string; amount: number; currency: string; days?: number; speaking_attempts: number };
 const dollars = (cents: number) => `${(cents / 100).toLocaleString("fr-CA", { minimumFractionDigits: 2 })} $ US`;
 
 /** Tout ce que chaque formule donne, en plus de sa durée et de ses tâches d’oral. */
@@ -73,13 +77,15 @@ const PREMIUM_ACCESS = [
 ];
 
 /** Formules Premium payées par carte sur la page sécurisée de Stripe ; Fluentia ne voit jamais le numéro de carte. */
-function PremiumOffers({ renewing, active, setMessage }: { renewing: boolean; active: boolean; setMessage: (value: string) => void }) {
+function PremiumOffers({ status, attemptsLeft, setMessage }: { status: "free" | "premium" | "expired"; attemptsLeft: number | null; setMessage: (value: string) => void }) {
+  const active = status === "premium";
   const [offers, setOffers] = useState<Offer[] | null>(null);
+  const [extra, setExtra] = useState<Offer | null>(null);
   const [available, setAvailable] = useState(true);
   const [paying, setPaying] = useState<string | null>(null);
   const [chosen, setChosen] = useState("1_mois");
   useEffect(() => {
-    api<{ offers: Offer[]; available: boolean }>("auth/billing/offers/").then(data => { setOffers(data.offers); setAvailable(data.available); }).catch(() => setOffers([]));
+    api<{ offers: Offer[]; extra: Offer; available: boolean }>("auth/billing/offers/").then(data => { setOffers(data.offers); setExtra(data.extra); setAvailable(data.available); }).catch(() => setOffers([]));
   }, []);
   async function pay(plan: string) {
     setPaying(plan); setMessage("");
@@ -87,9 +93,15 @@ function PremiumOffers({ renewing, active, setMessage }: { renewing: boolean; ac
     catch (e) { setMessage((e as Error).message); setPaying(null); }
   }
   if (!offers?.length) return null;
-  return <section className="premium-offers" aria-labelledby="formules">
-    <h3 id="formules">{renewing ? "Renouveler mon Premium" : "Passer au Premium"}</h3>
-    <p className="student-hint">Paiement unique par carte de crédit, en dollars américains, sur la page sécurisée de Stripe. Rien ne se renouvelle automatiquement.{active ? " Une nouvelle formule s’ajoute à la fin de votre Premium en cours." : ""}</p>
+  const title = { premium: "Prolonger ou augmenter mon Premium", expired: "Renouveler mon Premium", free: "Passer au Premium" }[status];
+  return <section className="premium-offers anchor-target" id="formules" aria-labelledby="formules-titre">
+    {active && extra && attemptsLeft === 0 && <article className="premium-extra">
+      <div><h3>Vous n’avez plus d’essais d’oral</h3>
+        <p className="student-hint">Achetez {extra.speaking_attempts} essais de plus pour {dollars(extra.amount)} : ils n’ont pas de date limite et servent tant que votre Premium est actif. Vous pouvez aussi prolonger votre Premium ci-dessous.</p></div>
+      <Button loading={paying === extra.plan} disabled={!available || paying !== null} onClick={() => pay(extra.plan)}><Icon name="mic" size={15} />Acheter {extra.speaking_attempts} essais · {dollars(extra.amount)}</Button>
+    </article>}
+    <h3 id="formules-titre">{title}</h3>
+    <p className="student-hint">Paiement unique par carte de crédit, en dollars américains, sur la page sécurisée de Stripe. Rien ne se renouvelle automatiquement.{active ? " Une nouvelle formule s’ajoute à la fin de votre Premium en cours, avec ses propres essais d’oral." : ""}</p>
     <div className="premium-grid">{offers.map(offer => <article key={offer.plan} className="premium-offer" data-featured={offer.plan === chosen || undefined}
       onClick={() => setChosen(offer.plan)} onFocusCapture={() => setChosen(offer.plan)}>
       {offer.plan === "1_mois" && <span className="plan-badge">Le plus choisi</span>}
@@ -152,6 +164,9 @@ export default function AccountPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  // Inscription envoyée : adresse à confirmer. Connexion refusée : adresse pas encore confirmée.
+  const [registered, setRegistered] = useState("");
+  const [unverified, setUnverified] = useState("");
   // Les liens « Créer mon compte » de l’accueil pointent vers #inscription.
   useEffect(() => { if (window.location.hash === "#inscription") setMode("register"); }, []);
   // Retour de Stripe (?paiement=<séance> ou ?paiement=annule) : on confirme le paiement, puis on nettoie l’adresse.
@@ -159,19 +174,10 @@ export default function AccountPage() {
     const session = new URLSearchParams(window.location.search).get("paiement");
     if (!session) return;
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.hash}`);
-    if (session === "annule") { setMessage("Paiement annulé : aucun montant n’a été débité."); return; }
-    setMessage("Confirmation de votre paiement…");
-    (async () => {
-      for (let attempt = 0; attempt < 6; attempt++) {
-        try {
-          const data = await api<{ status: string }>(`auth/billing/checkout/${encodeURIComponent(session)}/`);
-          if (data.status === "paid") { await refresh(); setMessage("Paiement reçu, merci ! Votre Premium est activé."); return; }
-        } catch { /* nouvel essai dans un instant */ }
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
-      setMessage("Votre paiement est en cours de confirmation. Rechargez la page dans quelques minutes ; écrivez-nous si le Premium n’apparaît pas.");
-    })();
-  }, [refresh]);
+    if (session === "annule") setMessage("Paiement annulé : aucun montant n’a été débité.");
+    // Anciens liens de retour : la confirmation se fait sur sa propre page.
+    else window.location.replace(`/etudiant/paiement?seance=${encodeURIComponent(session)}`);
+  }, []);
   async function act(work: () => Promise<Profile | null>, done?: string) {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -187,15 +193,31 @@ export default function AccountPage() {
       setMessage(""); setError("Les deux mots de passe ne sont pas identiques. Retapez-les.");
       return;
     }
-    if (mode === "login") act(() => api<Profile>("auth/login/", "POST", values));
-    else act(async () => { const data = await api<{ detail: string }>("auth/register/", "POST", values); setMessage(data.detail + " Consultez votre boîte e-mail, puis connectez-vous."); return null; });
+    const email = String(values.email ?? "").trim();
+    const form = event.currentTarget;
+    if (mode === "login") {
+      setUnverified("");
+      act(async () => {
+        try { return await api<Profile>("auth/login/", "POST", values); }
+        catch (e) { if (e instanceof ApiError && e.status === 403) setUnverified(email); throw e; }
+      });
+    } else act(async () => {
+      await api<{ detail: string }>("auth/register/", "POST", values);
+      // Le mot de passe ne reste pas à l’écran : le formulaire est vidé, puis remplacé par la confirmation.
+      form.reset();
+      setRegistered(email);
+      return null;
+    });
+  }
+  function resend(email: string) {
+    act(async () => { const data = await api<{ detail: string }>("auth/verification/resend/", "POST", { email }); setMessage(data.detail); return null; });
   }
   // L’adresse déjà tapée suit vers « Mot de passe oublié » (jamais dans l’adresse de la page).
   function rememberEmail(event: MouseEvent<HTMLAnchorElement>) {
     const email = event.currentTarget.closest("form")?.querySelector<HTMLInputElement>("input[name=email]")?.value.trim();
     try { if (email) sessionStorage.setItem(FORGOT_EMAIL, email); } catch { /* stockage indisponible : on retape l’adresse */ }
   }
-  function switchMode(next: "login" | "register") { setMode(next); setError(""); setMessage(""); }
+  function switchMode(next: "login" | "register") { setMode(next); setError(""); setMessage(""); setRegistered(""); setUnverified(""); }
   const status = <><p role="status" className="student-save-status">{message}</p>{error && <p role="alert">{error}</p>}</>;
   if (!ready) return <p className="student-hint">Chargement de la session…</p>;
   if (profile) return <><Connected profile={profile} busy={busy} act={act} setMessage={setMessage} />{status}</>;
@@ -208,7 +230,21 @@ export default function AccountPage() {
       <ul>{benefits.map(item => <li key={item}><Icon name="check" size={18} /><span>{item}</span></li>)}</ul>
       <p className="student-hint" style={{ margin: 0 }}>Exercices originaux et non officiels. Aucune donnée n’est revendue.</p>
     </aside>
-    <section className="student-card auth-panel">
+    {registered ? <section className="student-card auth-panel auth-done" aria-labelledby="inscription-reussie">
+      <span className="auth-done-icon" aria-hidden="true"><Icon name="check" size={26} /></span>
+      <h2 id="inscription-reussie" className="page-title">Inscription réussie !</h2>
+      <p>Un e-mail de confirmation a été envoyé à <strong>{registered}</strong>.</p>
+      <ol className="auth-steps">
+        <li>Ouvrez votre boîte mail (pensez aussi aux courriels indésirables).</li>
+        <li>Cliquez sur <strong>« Confirmer mon adresse »</strong> dans le message de Fluentia.</li>
+        <li>Revenez ici et connectez-vous à votre espace étudiant.</li>
+      </ol>
+      <div className="auth-done-actions">
+        <Button onClick={() => switchMode("login")}>J’ai confirmé, me connecter</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => resend(registered)}>Renvoyer l’e-mail</Button>
+      </div>
+      {status}
+    </section> : <section className="student-card auth-panel">
       <h2 className="page-title">{mode === "login" ? "Content de vous retrouver" : "Un premier pas vers vos objectifs"}</h2>
       <p>Enregistrez vos réponses et reprenez votre entraînement à votre rythme.</p>
       <div className="segmented" role="group" aria-label="Mode d’accès" style={{ marginTop: ".5rem" }}>
@@ -230,6 +266,7 @@ export default function AccountPage() {
         <Button type="submit" loading={busy}>{mode === "login" ? "Se connecter" : "Créer mon compte"}</Button>
       </form>
       {status}
-    </section>
+      {unverified && mode === "login" && <Button variant="secondary" disabled={busy} onClick={() => resend(unverified)}>Renvoyer le lien de confirmation</Button>}
+    </section>}
   </div>;
 }

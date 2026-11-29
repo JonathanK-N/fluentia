@@ -1,0 +1,12 @@
+{% autoescape off %}{% include "emails/_greeting.txt" %}
+Nous avons bien reçu votre paiement de {{ amount }} le {{ when }}.
+
+{{ item }} : {{ detail }}
+{% if until %}
+Votre accès Premium est actif jusqu’au {{ until }}.
+{% endif %}
+Ouvrir mon espace : {{ url }}
+
+Paiement unique par carte de crédit, traité par Stripe : rien ne se renouvelle automatiquement.
+
+{% include "emails/_signature.txt" %}{% endautoescape %}

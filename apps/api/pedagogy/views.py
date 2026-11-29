@@ -22,7 +22,7 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
-from accounts.subscription import is_premium, speaking_allowance
+from accounts.subscription import is_premium, speaking_allowance, speaking_balance
 from accounts.views import SecureView
 from exams.serializers import ExamListSerializer
 from exams.views import CataloguePagination
@@ -629,16 +629,18 @@ class SpeakingSessionView(SecureView):
                 )
             talk = speaking.talk_seconds(subject)
             # Premium : un nombre d’essais pour toute la période (15, 25 ou 40 selon la formule), sans limite par jour.
-            allowance = speaking_allowance(request.user)
-            if allowance is not None:
-                if allowance[0] <= 0:
+            # Puis, une fois ceux-ci utilisés, les essais achetés en plus (paquets de 10, sans date limite).
+            balance = speaking_balance(request.user)
+            if balance is not None:
+                if balance["plan_left"] <= 0 and balance["extra_left"] <= 0:
                     raise Throttled(detail=(
-                        f"Vous avez utilisé les {allowance[1]} essais d’oral de votre abonnement. "
-                        "Renouvelez votre Premium pour en obtenir de nouveaux."
+                        f"Vous avez utilisé les {balance['plan_total']} essais d’oral de votre abonnement. "
+                        "Achetez 10 essais de plus ou prolongez votre Premium dans Mon profil."
                     ))
                 saved = SpeakingSession.objects.create(
                     user=request.user, subject=subject, mode=data.validated_data["mode"],
                     provider=settings.SPEAKING_PROVIDER, seconds=talk or settings.SPEAKING_DAILY_MINUTES * 60,
+                    extra=balance["plan_left"] <= 0,
                 )
             else:
                 saved = self.limited_by_minutes(request, subject, data, talk)

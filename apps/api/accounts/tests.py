@@ -51,7 +51,10 @@ class AccountTests(TestCase):
     def token(self):
         return re.search(r"token=([\w-]+)", mail.outbox[-1].body).group(1)
 
-    def signin(self):
+    def signin(self, confirm=True):
+        # Connexion réservée aux adresses confirmées : on confirme d’abord avec le lien reçu.
+        if confirm and not StudentProfile.objects.filter(user__email=self.payload["email"], email_verified_at__isnull=False).exists():
+            self.assertEqual(self.request("verify", {"token": self.token()}).status_code, 200)
         return self.request(
             "login", {"email": self.payload["email"], "password": PASSWORD}
         )
@@ -128,7 +131,6 @@ class AccountTests(TestCase):
 
     def test_admin_email_change_does_not_keep_verified_status(self):
         user = self.register()
-        self.request("verify", {"token": self.token()})
         self.signin()
         self.assertTrue(self.client.get("/api/v1/auth/profile/").data["email_verified"])
         user.email = "changed@example.test"
@@ -171,17 +173,16 @@ class AccountTests(TestCase):
         user.save()
         self.assertEqual(self.signin().status_code, 400)
 
-    def test_unverified_cannot_start_then_verified_can(self):
+    def test_unverified_cannot_sign_in_then_verified_can_start(self):
         user = self.register()
         reviewer = User.objects.create_user(username="reviewer-test-only")
         exam = exam_fixture(user, reviewer)
-        self.signin()
+        refused = self.signin(confirm=False)
+        self.assertEqual((refused.status_code, refused.data["unverified"]), (403, True))
+        self.assertEqual(self.client.get("/api/v1/auth/profile/").status_code, 403)
+        self.assertEqual(self.signin().status_code, 200)
         csrf = self.client.get("/api/v1/auth/csrf/").data["csrf_token"]
         url = f"/api/v1/exams/{exam.pk}/attempts/"
-        self.assertEqual(
-            self.client.post(url, {}, HTTP_X_CSRFTOKEN=csrf).status_code, 403
-        )
-        self.request("verify", {"token": self.token()})
         self.assertEqual(
             self.client.post(url, {}, HTTP_X_CSRFTOKEN=csrf).status_code, 201
         )
@@ -189,13 +190,15 @@ class AccountTests(TestCase):
     def test_resend_rotates_with_cooldown(self):
         self.register()
         old = self.token()
-        self.signin()
-        self.request("verification/resend")
+        # Sans être connecté : le lien se redemande avec l’adresse, réponse identique si elle est inconnue.
+        resend = {"email": self.payload["email"]}
+        first = self.request("verification/resend", resend)
+        self.assertEqual(self.request("verification/resend", {"email": "absent@example.test"}).data, first.data)
         self.assertEqual(len(mail.outbox), 1)
         EmailVerification.objects.update(
             created_at=timezone.now() - timedelta(seconds=61)
         )
-        self.request("verification/resend")
+        self.request("verification/resend", resend)
         self.assertEqual(len(mail.outbox), 2)
         self.assertEqual(self.request("verify", {"token": old}).status_code, 400)
         self.assertEqual(

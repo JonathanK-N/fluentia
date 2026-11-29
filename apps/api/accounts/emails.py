@@ -21,6 +21,7 @@ SUBJECTS = {
     "new_device": "Nouvelle connexion à votre compte Fluentia",
     "premium_activated": "Votre accès Premium Fluentia est activé",
     "premium_expiring": "Votre accès Premium Fluentia se termine bientôt",
+    "payment_received": "Paiement reçu : merci pour votre achat Fluentia",
 }
 
 MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]

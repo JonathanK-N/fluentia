@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}
+{% block preheader %}Paiement de {{ amount }} reçu : {{ item }}.{% endblock %}
+{% block title %}Paiement reçu, merci !{% endblock %}
+{% block body %}
+<p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#2b3047;">Nous avons bien reçu votre paiement de <strong>{{ amount }}</strong> le {{ when }}.</p>
+<p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#2b3047;"><strong>{{ item }}</strong> : {{ detail }}</p>
+{% if until %}<p style="margin:0 0 16px; font-size:16px; line-height:1.6; color:#2b3047;">Votre accès Premium est actif jusqu’au <strong>{{ until }}</strong>.</p>{% endif %}
+{% include "emails/_button.html" with url=url label="Ouvrir mon espace" %}
+{% endblock %}
+{% block notice_row %}<tr><td style="padding:20px 32px; background-color:#f4f5fa; border-top:1px solid #e2e5ef;">
+<p style="margin:0; font-size:14px; line-height:1.6; color:#2b3047;">Paiement unique par carte de crédit, traité par Stripe : rien ne se renouvelle automatiquement.</p>
+<p style="margin:8px 0 0; font-size:14px; line-height:1.6; color:#2b3047;">Retrouvez votre abonnement et vos essais d’oral à tout moment dans votre Profil.</p>
+</td></tr>{% endblock %}
+{% block footnote %}Ce message confirme votre paiement sur Fluentia.{% endblock %}

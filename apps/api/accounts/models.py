@@ -51,6 +51,8 @@ class Subscription(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     # Date de fin pour laquelle le rappel d’expiration a déjà été envoyé : un seul rappel par période.
     reminder_sent_for = models.DateTimeField(null=True, blank=True, editable=False)
+    # Essais d’oral achetés en plus (paquets de 10), cumulés : sans date limite, utilisables avec un Premium actif.
+    extra_speaking_attempts = models.PositiveIntegerField("essais d’oral achetés en plus", default=0)
 
     def __str__(self):
         return f"Abonnement de {self.user}"
@@ -80,7 +82,8 @@ class Subscription(models.Model):
             self.period_start = now
         super().save(*args, **kwargs)
         # Activation ou prolongation dans le futur : l’étudiant est prévenu, une fois l’enregistrement validé.
-        if self.premium_until and self.premium_until > timezone.now() and self.premium_until != previous:
+        # Un paiement en ligne envoie plutôt son propre reçu (silent).
+        if not getattr(self, "silent", False) and self.premium_until and self.premium_until > timezone.now() and self.premium_until != previous:
             from django.db import transaction
             from . import emails
 
@@ -127,7 +130,7 @@ class Payment(models.Model):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="payments")
     email = models.EmailField()
-    plan = models.CharField("formule", max_length=12, choices=Subscription.Plan.choices)
+    plan = models.CharField("formule", max_length=12, choices=[*Subscription.Plan.choices, ("essais_10", "10 essais d’oral")])
     amount = models.PositiveIntegerField("montant en cents")
     currency = models.CharField(max_length=3, default="usd")
     stripe_session = models.CharField(max_length=255, unique=True)

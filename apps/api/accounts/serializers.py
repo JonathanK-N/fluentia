@@ -57,6 +57,9 @@ class SubscriptionSerializer(serializers.Serializer):
     # Essais d’oral de la période en cours (une tâche = un essai) ; null sans Premium actif.
     speaking_attempts_left = serializers.IntegerField(read_only=True, allow_null=True)
     speaking_attempts = serializers.IntegerField(read_only=True, allow_null=True)
+    # Essais achetés en plus encore disponibles ; essai gratuit de la tâche 1 encore disponible (sans Premium).
+    extra_attempts_left = serializers.IntegerField(read_only=True)
+    free_trial_left = serializers.BooleanField(read_only=True)
 
 
 class AccountSerializer(serializers.Serializer):

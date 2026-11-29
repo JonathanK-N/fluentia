@@ -231,6 +231,23 @@ class AttemptsTests(SpeakingClient):
             self.subscribe(plan)
             self.assertEqual(speaking_allowance(self.student), (attempts, attempts))
 
+    def test_bought_attempts_are_used_after_the_plan_and_survive_a_new_period(self):
+        sub = self.subscribe("2_semaines")
+        for _ in range(15):
+            SpeakingSession.objects.create(user=self.student, subject=self.task1, mode="practice", provider="demo")
+        self.assertEqual(self.open().status_code, 429)
+        sub.extra_speaking_attempts = 10
+        sub.save()
+        opened = self.open()
+        self.assertEqual(opened.status_code, 201)
+        self.assertTrue(SpeakingSession.objects.get(pk=opened.data["id"]).extra)
+        from accounts.subscription import speaking_allowance
+        self.assertEqual(speaking_allowance(self.student), (9, 25))
+        # Nouvelle formule : 15 nouveaux essais, et les 9 essais achetés restent.
+        sub.plan = "1_mois"
+        sub.save()
+        self.assertEqual(speaking_allowance(self.student), (34, 34))
+
 
 class FinishTests(SpeakingClient):
     def test_finish_saves_the_transcript(self):

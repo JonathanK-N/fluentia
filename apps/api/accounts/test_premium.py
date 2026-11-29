@@ -45,7 +45,7 @@ class PremiumTests(TestCase):
     def test_free_account_has_no_premium(self):
         self.assertEqual(self.subscription(), {
             "status": "free", "plan": None, "plan_label": None, "premium_until": None, "days_remaining": 0,
-            "speaking_attempts_left": None, "speaking_attempts": None,
+            "speaking_attempts_left": None, "speaking_attempts": None, "extra_attempts_left": 0, "free_trial_left": True,
         })
 
     def test_each_plan_starts_today_with_its_length_and_oral_attempts(self):

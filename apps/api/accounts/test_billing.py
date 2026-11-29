@@ -8,6 +8,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -66,7 +67,7 @@ class BillingTests(TestCase):
         self.assertEqual((sent["line_items[0][price_data][unit_amount]"], sent["line_items[0][price_data][currency]"]), ("1299", "usd"))
         self.assertEqual(sent["customer_email"], "acheteur@example.test")
         self.assertNotIn("payment_method_types[0]", sent)  # refusé par Stripe : réglé dans le tableau de bord
-        self.assertTrue(sent["success_url"].startswith("https://fluentia.test/etudiant/compte?paiement={CHECKOUT_SESSION_ID}"))
+        self.assertEqual(sent["success_url"], "https://fluentia.test/etudiant/paiement?seance={CHECKOUT_SESSION_ID}")
         self.assertEqual(Payment.objects.get().status, Payment.Status.PENDING)
 
     @override_settings(STRIPE_SECRET_KEY="")
@@ -85,6 +86,27 @@ class BillingTests(TestCase):
         self.webhook(self.completed(paid("cs_test_1")))  # Stripe renvoie parfois deux fois le même événement
         self.assertEqual(Subscription.objects.get(user=self.user).premium_until, first_end)
         self.assertEqual(Payment.objects.get().status, Payment.Status.PAID)
+
+    def test_a_payment_sends_one_receipt_instead_of_the_activation_email(self):
+        self.checkout("1_mois", session_id="cs_test_5")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.webhook(self.completed(paid("cs_test_5")))
+        self.assertEqual([m.subject for m in mail.outbox], ["Paiement reçu : merci pour votre achat Fluentia"])
+        self.assertIn("22,99 $ US", mail.outbox[0].body)
+        self.assertIn("Premium 1 mois", mail.outbox[0].body)
+
+    def test_ten_more_oral_attempts_need_an_active_premium_and_never_expire(self):
+        response, _ = self.checkout("essais_10", session_id="cs_test_6")
+        self.assertEqual(response.status_code, 400)
+        Subscription.objects.create(user=self.user, plan="2_semaines", premium_until=timezone.now() + timedelta(days=5))
+        until = Subscription.objects.get(user=self.user).premium_until
+        response, call = self.checkout("essais_10", session_id="cs_test_6")
+        self.assertEqual(call.call_args.kwargs["data"]["line_items[0][price_data][unit_amount]"], "899")
+        self.webhook(self.completed(paid("cs_test_6", amount=899)))
+        sub = Subscription.objects.get(user=self.user)
+        self.assertEqual((sub.extra_speaking_attempts, sub.premium_until), (10, until))
+        from .subscription import speaking_allowance
+        self.assertEqual(speaking_allowance(self.user), (25, 25))
 
     def test_a_new_plan_is_added_after_the_premium_in_progress(self):
         Subscription.objects.create(user=self.user, plan="1_mois", premium_until=timezone.now() + timedelta(days=10))

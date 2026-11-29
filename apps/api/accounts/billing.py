@@ -5,6 +5,8 @@
    (CheckoutStatusView), au cas où le webhook arriverait après. Les deux passent par `activate`, qui ne compte
    chaque paiement qu’une fois.
 3. Le Premium démarre aussitôt, ou prolonge celui en cours ; la formule achetée donne ses essais d’oral.
+   Un abonné Premium peut aussi acheter 10 essais d’oral de plus (sans date limite).
+4. Un reçu part par e-mail ; au retour, l’étudiant arrive sur la page /etudiant/paiement.
 
 Aucun numéro de carte ne passe par Fluentia : tout est saisi sur la page de Stripe.
 Les moyens de paiement proposés (cartes de crédit) se choisissent dans le tableau de bord Stripe :
@@ -44,6 +46,10 @@ NAMES = {
     Subscription.Plan.ONE_MONTH: "1 mois",
     Subscription.Plan.TWO_MONTHS: "2 mois",
 }
+# Paquet d’essais d’oral en plus, réservé aux abonnés Premium.
+EXTRA = "essais_10"
+EXTRA_PRICE = 899
+EXTRA_ATTEMPTS = 10
 SIGNATURE_TOLERANCE = 300  # secondes acceptées entre l’envoi par Stripe et la réception
 
 
@@ -56,6 +62,19 @@ def offers():
         "plan": plan, "name": NAMES[plan], "amount": PRICES[plan], "currency": CURRENCY,
         "days": Subscription.DAYS[plan], "speaking_attempts": Subscription.SPEAKING_ATTEMPTS[plan],
     } for plan in PRICES]
+
+
+def extra_offer():
+    return {"plan": EXTRA, "name": f"{EXTRA_ATTEMPTS} essais d’oral", "amount": EXTRA_PRICE, "currency": CURRENCY,
+            "speaking_attempts": EXTRA_ATTEMPTS}
+
+
+def price_of(product):
+    return EXTRA_PRICE if product == EXTRA else PRICES[product]
+
+
+def dollars(cents):
+    return f"{cents / 100:.2f}".replace(".", ",") + " $ US"
 
 
 def stripe(method, path, data=None):
@@ -75,6 +94,12 @@ def stripe(method, path, data=None):
 def open_checkout(user, plan):
     """Ouvre une page de paiement Stripe pour cette formule et note le paiement en attente."""
     origin = settings.PUBLIC_WEB_ORIGIN
+    if plan == EXTRA:
+        name = f"Fluentia · {EXTRA_ATTEMPTS} essais d’oral"
+        description = f"{EXTRA_ATTEMPTS} essais d’oral de plus avec l’examinateur IA, sans date limite (avec un Premium actif)."
+    else:
+        name = f"Fluentia Premium · {NAMES[plan]}"
+        description = f"{Subscription.DAYS[plan]} jours d’accès Premium et {Subscription.SPEAKING_ATTEMPTS[plan]} essais d’oral avec l’examinateur IA."
     session = stripe("POST", "checkout/sessions", {
         "mode": "payment",
         "locale": "fr",
@@ -84,14 +109,14 @@ def open_checkout(user, plan):
         "metadata[user_id]": str(user.pk),
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": CURRENCY,
-        "line_items[0][price_data][unit_amount]": str(PRICES[plan]),
-        "line_items[0][price_data][product_data][name]": f"Fluentia Premium · {NAMES[plan]}",
-        "line_items[0][price_data][product_data][description]":
-            f"{Subscription.DAYS[plan]} jours d’accès Premium et {Subscription.SPEAKING_ATTEMPTS[plan]} essais d’oral avec l’examinateur IA.",
-        "success_url": f"{origin}/etudiant/compte?paiement={{CHECKOUT_SESSION_ID}}#abonnement",
+        "line_items[0][price_data][unit_amount]": str(price_of(plan)),
+        "line_items[0][price_data][product_data][name]": name,
+        "line_items[0][price_data][product_data][description]": description,
+        # Page de confirmation : elle vérifie le paiement puis affiche le reçu.
+        "success_url": f"{origin}/etudiant/paiement?seance={{CHECKOUT_SESSION_ID}}",
         "cancel_url": f"{origin}/etudiant/compte?paiement=annule#abonnement",
     })
-    Payment.objects.create(user=user, email=user.email, plan=plan, amount=PRICES[plan], currency=CURRENCY, stripe_session=session["id"])
+    Payment.objects.create(user=user, email=user.email, plan=plan, amount=price_of(plan), currency=CURRENCY, stripe_session=session["id"])
     return session["url"]
 
 
@@ -112,13 +137,34 @@ def activate(session):
         if payment.user is not None:
             # Pas de get_or_create : sa première sauvegarde démarrerait déjà une formule, comptée deux fois ensuite.
             sub = Subscription.objects.select_for_update().filter(user=payment.user).first() or Subscription(user=payment.user)
-            now = timezone.now()
-            # Premium encore actif : la nouvelle formule s’ajoute à la fin de l’actuelle ; sinon elle démarre maintenant.
-            start = sub.premium_until if sub.premium_until and sub.premium_until > now else now
-            sub.plan = payment.plan
-            sub.premium_until = start + timedelta(days=Subscription.DAYS[payment.plan])
+            sub.silent = True  # le reçu ci-dessous remplace le courriel « Premium activé »
+            if payment.plan == EXTRA:
+                sub.extra_speaking_attempts += EXTRA_ATTEMPTS
+            else:
+                now = timezone.now()
+                # Premium encore actif : la nouvelle formule s’ajoute à la fin de l’actuelle ; sinon elle démarre maintenant.
+                start = sub.premium_until if sub.premium_until and sub.premium_until > now else now
+                sub.plan = payment.plan
+                sub.premium_until = start + timedelta(days=Subscription.DAYS[payment.plan])
             sub.save()
+            transaction.on_commit(lambda: receipt(payment, sub))
     return payment
+
+
+def receipt(payment, sub):
+    """Reçu du paiement par e-mail : ce qui a été acheté, le montant et la date de fin du Premium."""
+    from . import emails
+
+    if payment.plan == EXTRA:
+        item, detail = f"{EXTRA_ATTEMPTS} essais d’oral", f"{EXTRA_ATTEMPTS} essais d’oral de plus avec l’examinateur IA, sans date limite."
+    else:
+        item = f"Premium {NAMES[payment.plan]}"
+        detail = f"{Subscription.DAYS[payment.plan]} jours d’accès Premium et {Subscription.SPEAKING_ATTEMPTS[payment.plan]} essais d’oral avec l’examinateur IA."
+    emails.send(
+        "payment_received", payment.user, url=emails.link("/etudiant"), item=item, detail=detail,
+        amount=dollars(payment.amount), until=emails.day(sub.premium_until) if sub.premium_until else "",
+        when=emails.day(payment.paid_at),
+    )
 
 
 def verified_event(payload, header):
@@ -138,7 +184,7 @@ def verified_event(payload, header):
 
 
 class CheckoutSerializer(serializers.Serializer):
-    plan = serializers.ChoiceField(choices=list(PRICES))
+    plan = serializers.ChoiceField(choices=[*PRICES, EXTRA])
 
 
 class OffersView(SecureView):
@@ -147,7 +193,7 @@ class OffersView(SecureView):
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        return Response({"offers": offers(), "available": bool(settings.STRIPE_SECRET_KEY)})
+        return Response({"offers": offers(), "extra": extra_offer(), "available": bool(settings.STRIPE_SECRET_KEY)})
 
 
 class CheckoutView(SecureView):
@@ -157,6 +203,9 @@ class CheckoutView(SecureView):
     def post(self, request):
         body = CheckoutSerializer(data=request.data)
         body.is_valid(raise_exception=True)
+        sub = Subscription.objects.filter(user=request.user).first()
+        if body.validated_data["plan"] == EXTRA and (sub is None or sub.state() != "premium"):
+            return Response({"detail": "Les essais d’oral en plus s’achètent avec un Premium actif."}, status=400)
         try:
             url = open_checkout(request.user, body.validated_data["plan"])
         except PaymentUnavailable as error:
@@ -180,7 +229,12 @@ class CheckoutStatusView(SecureView):
             except PaymentUnavailable as error:
                 return Response({"detail": str(error)}, status=503)
             payment.refresh_from_db()
-        return Response({"status": payment.status, "plan": payment.plan})
+        sub = Subscription.objects.filter(user=request.user).first()
+        return Response({
+            "status": payment.status, "plan": payment.plan, "amount": payment.amount, "currency": payment.currency,
+            "email": payment.email, "premium_until": sub.premium_until if sub else None,
+            "name": extra_offer()["name"] if payment.plan == EXTRA else f"Premium {NAMES[payment.plan]}",
+        })
 
 
 class WebhookView(SecureView):

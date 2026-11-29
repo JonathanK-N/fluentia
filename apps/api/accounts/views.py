@@ -46,6 +46,10 @@ User = get_user_model()
 GENERIC = (
     "Si cette adresse peut être inscrite, un message de vérification a été préparé."
 )
+UNVERIFIED = (
+    "Confirmez d’abord votre adresse e-mail : ouvrez le lien reçu dans votre boîte mail, puis connectez-vous."
+)
+RESENT = "Si un compte attend sa confirmation, un nouveau lien vient d’être envoyé à cette adresse."
 
 
 class AuthAnonThrottle(AnonRateThrottle):
@@ -157,6 +161,9 @@ class LoginView(SecureView):
         )
         if user is None:
             raise ValidationError({"detail": "Adresse ou mot de passe incorrect."})
+        # Adresse pas encore confirmée : pas de connexion (l’équipe Fluentia en est dispensée).
+        if not user.is_staff and not account(user)["email_verified"]:
+            return Response({"detail": UNVERIFIED, "unverified": True}, status=status.HTTP_403_FORBIDDEN)
         returning = user.last_login is not None
         known = known_accounts(request)
         login(request, user)
@@ -239,13 +246,26 @@ class VerifyView(SecureView):
 
 
 class ResendView(SecureView):
-    permission_classes = [IsAuthenticated]
+    """Nouveau lien de confirmation : pour le compte connecté, ou, avant connexion, pour une adresse donnée.
 
-    @extend_schema(request=None, responses=MessageSerializer)
+    La réponse est la même que l’adresse existe ou non."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(request=PasswordForgotSerializer, responses=MessageSerializer)
     def post(self, request):
+        if request.user.is_authenticated:
+            target = request.user.pk
+        else:
+            data = PasswordForgotSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+            found = User.objects.filter(email__iexact=data.validated_data["email"].strip()).first()
+            if found is None:
+                return Response({"detail": RESENT})
+            target = found.pk
         with transaction.atomic():
             # Verrou du compte pour sérialiser les renouvellements du lien.
-            user = User.objects.select_for_update().get(pk=request.user.pk)
+            user = User.objects.select_for_update().get(pk=target)
             profile, _ = StudentProfile.objects.get_or_create(user=user)
             previous = EmailVerification.objects.filter(user=user).first()
             if not account(user)["email_verified"] and (
@@ -253,7 +273,7 @@ class ResendView(SecureView):
                 or (timezone.now() - previous.created_at).total_seconds() >= 60
             ):
                 verification_mail(user)
-        return Response({"detail": "Si nécessaire, un nouveau message a été préparé."})
+        return Response({"detail": RESENT})
 
 
 RESET_SENT = "Si un compte est associé à cette adresse, un lien de réinitialisation vient d’être envoyé."

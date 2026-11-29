@@ -28,7 +28,7 @@ class EmailTests(TestCase):
     def setUp(self):
         cache.clear()
         self.user = User.objects.create_user("awa", "awa@example.test", PASSWORD)
-        StudentProfile.objects.create(user=self.user, display_name="Awa")
+        StudentProfile.objects.create(user=self.user, display_name="Awa", email_verified_at=timezone.now(), verified_email="awa@example.test")
 
     def client_with_csrf(self, **headers):
         client = APIClient(enforce_csrf_checks=True, **headers)
