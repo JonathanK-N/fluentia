@@ -38,7 +38,7 @@ export function PremiumOffers({ status, attemptsLeft, setMessage }: { status: "f
     catch (e) { setMessage((e as Error).message); setPaying(null); }
   }
   if (!offers?.length) return offers ? <p className="student-hint">Les tarifs sont momentanément indisponibles. Réessayez dans un instant.</p> : <p className="student-hint">Chargement des tarifs…</p>;
-  const title = { premium: "Prolonger ou augmenter mon Premium", expired: "Renouveler mon Premium", free: "Passer au Premium" }[status ?? "free"];
+  const title = { premium: "Prolonger mon Premium", expired: "Renouveler mon Premium", free: "Passer au Premium" }[status ?? "free"];
   const buy = (offer: Offer, label: string, primary: boolean) => status === null
     ? <Link className={`button ${primary ? "button-primary" : "button-secondary"}`} href="/etudiant/compte#inscription">Créer mon compte pour payer</Link>
     : <Button variant={primary ? "primary" : "secondary"} loading={paying === offer.plan} disabled={!available || paying !== null} onClick={() => pay(offer.plan)}>{label}<span className="sr-only"> pour {offer.name}</span></Button>;
