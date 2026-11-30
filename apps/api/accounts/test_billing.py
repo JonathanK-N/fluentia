@@ -95,18 +95,18 @@ class BillingTests(TestCase):
         self.assertIn("22,99 $ US", mail.outbox[0].body)
         self.assertIn("Premium 1 mois", mail.outbox[0].body)
 
-    def test_ten_more_oral_attempts_need_an_active_premium_and_never_expire(self):
-        response, _ = self.checkout("essais_10", session_id="cs_test_6")
+    def test_twelve_more_oral_attempts_need_an_active_premium_and_never_expire(self):
+        response, _ = self.checkout("essais_12", session_id="cs_test_6")
         self.assertEqual(response.status_code, 400)
         Subscription.objects.create(user=self.user, plan="2_semaines", premium_until=timezone.now() + timedelta(days=5))
         until = Subscription.objects.get(user=self.user).premium_until
-        response, call = self.checkout("essais_10", session_id="cs_test_6")
-        self.assertEqual(call.call_args.kwargs["data"]["line_items[0][price_data][unit_amount]"], "899")
-        self.webhook(self.completed(paid("cs_test_6", amount=899)))
+        response, call = self.checkout("essais_12", session_id="cs_test_6")
+        self.assertEqual(call.call_args.kwargs["data"]["line_items[0][price_data][unit_amount]"], "599")
+        self.webhook(self.completed(paid("cs_test_6", amount=599)))
         sub = Subscription.objects.get(user=self.user)
-        self.assertEqual((sub.extra_speaking_attempts, sub.premium_until), (10, until))
+        self.assertEqual((sub.extra_speaking_attempts, sub.premium_until), (12, until))
         from .subscription import speaking_allowance
-        self.assertEqual(speaking_allowance(self.user), (25, 25))
+        self.assertEqual(speaking_allowance(self.user), (27, 27))
 
     def test_a_new_plan_is_added_after_the_premium_in_progress(self):
         Subscription.objects.create(user=self.user, plan="1_mois", premium_until=timezone.now() + timedelta(days=10))

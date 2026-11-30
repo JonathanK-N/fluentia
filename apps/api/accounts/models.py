@@ -51,7 +51,7 @@ class Subscription(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     # Date de fin pour laquelle le rappel d’expiration a déjà été envoyé : un seul rappel par période.
     reminder_sent_for = models.DateTimeField(null=True, blank=True, editable=False)
-    # Essais d’oral achetés en plus (paquets de 10), cumulés : sans date limite, utilisables avec un Premium actif.
+    # Essais d’oral achetés en plus (paquets de 12), cumulés : sans date limite, utilisables avec un Premium actif.
     extra_speaking_attempts = models.PositiveIntegerField("essais d’oral achetés en plus", default=0)
 
     def __str__(self):
@@ -130,7 +130,7 @@ class Payment(models.Model):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="payments")
     email = models.EmailField()
-    plan = models.CharField("formule", max_length=12, choices=[*Subscription.Plan.choices, ("essais_10", "10 essais d’oral")])
+    plan = models.CharField("formule", max_length=12, choices=[*Subscription.Plan.choices, ("essais_12", "12 essais d’oral"), ("essais_10", "10 essais d’oral (ancien paquet)")])
     amount = models.PositiveIntegerField("montant en cents")
     currency = models.CharField(max_length=3, default="usd")
     stripe_session = models.CharField(max_length=255, unique=True)

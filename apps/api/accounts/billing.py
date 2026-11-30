@@ -5,7 +5,7 @@
    (CheckoutStatusView), au cas où le webhook arriverait après. Les deux passent par `activate`, qui ne compte
    chaque paiement qu’une fois.
 3. Le Premium démarre aussitôt, ou prolonge celui en cours ; la formule achetée donne ses essais d’oral.
-   Un abonné Premium peut aussi acheter 10 essais d’oral de plus (sans date limite).
+   Un abonné Premium peut aussi acheter 12 essais d’oral de plus (sans date limite).
 4. Un reçu part par e-mail ; au retour, l’étudiant arrive sur la page /etudiant/paiement.
 
 Aucun numéro de carte ne passe par Fluentia : tout est saisi sur la page de Stripe.
@@ -48,9 +48,11 @@ NAMES = {
     Subscription.Plan.TWO_MONTHS: "2 mois",
 }
 # Paquet d’essais d’oral en plus, réservé aux abonnés Premium.
-EXTRA = "essais_10"
-EXTRA_PRICE = 899
-EXTRA_ATTEMPTS = 10
+EXTRA = "essais_12"
+EXTRA_PRICE = 599
+EXTRA_ATTEMPTS = 12
+# Ancien paquet (10 essais à 8,99 $ US), retiré de la vente : un paiement resté en attente est encore honoré.
+OLD_EXTRAS = {"essais_10": (899, 10)}
 SIGNATURE_TOLERANCE = 300  # secondes acceptées entre l’envoi par Stripe et la réception
 
 
@@ -72,6 +74,13 @@ def extra_offer():
 
 def price_of(product):
     return EXTRA_PRICE if product == EXTRA else PRICES[product]
+
+
+def extra_attempts(product):
+    """Nombre d’essais d’un paquet d’essais d’oral ; None pour une formule Premium."""
+    if product == EXTRA:
+        return EXTRA_ATTEMPTS
+    return OLD_EXTRAS[product][1] if product in OLD_EXTRAS else None
 
 
 def dollars(cents):
@@ -139,8 +148,8 @@ def activate(session):
             # Pas de get_or_create : sa première sauvegarde démarrerait déjà une formule, comptée deux fois ensuite.
             sub = Subscription.objects.select_for_update().filter(user=payment.user).first() or Subscription(user=payment.user)
             sub.silent = True  # le reçu ci-dessous remplace le courriel « Premium activé »
-            if payment.plan == EXTRA:
-                sub.extra_speaking_attempts += EXTRA_ATTEMPTS
+            if extra_attempts(payment.plan):
+                sub.extra_speaking_attempts += extra_attempts(payment.plan)
             else:
                 now = timezone.now()
                 # Premium encore actif : la nouvelle formule s’ajoute à la fin de l’actuelle ; sinon elle démarre maintenant.
@@ -155,8 +164,9 @@ def activate(session):
 
 def receipt(payment, sub):
     """Reçu du paiement par e-mail : ce qui a été acheté, le montant et la date de fin du Premium."""
-    if payment.plan == EXTRA:
-        item, detail = f"{EXTRA_ATTEMPTS} essais d’oral", f"{EXTRA_ATTEMPTS} essais d’oral de plus avec l’examinateur IA, sans date limite."
+    count = extra_attempts(payment.plan)
+    if count:
+        item, detail = f"{count} essais d’oral", f"{count} essais d’oral de plus avec l’examinateur IA, sans date limite."
     else:
         item = f"Premium {NAMES[payment.plan]}"
         detail = f"{Subscription.DAYS[payment.plan]} jours d’accès Premium et {Subscription.SPEAKING_ATTEMPTS[payment.plan]} essais d’oral avec l’examinateur IA."
@@ -233,7 +243,7 @@ class CheckoutStatusView(SecureView):
         return Response({
             "status": payment.status, "plan": payment.plan, "amount": payment.amount, "currency": payment.currency,
             "email": payment.email, "premium_until": sub.premium_until if sub else None,
-            "name": extra_offer()["name"] if payment.plan == EXTRA else f"Premium {NAMES[payment.plan]}",
+            "name": f"{extra_attempts(payment.plan)} essais d’oral" if extra_attempts(payment.plan) else f"Premium {NAMES[payment.plan]}",
         })
 
 

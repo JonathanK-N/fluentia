@@ -629,13 +629,13 @@ class SpeakingSessionView(SecureView):
                 )
             talk = speaking.talk_seconds(subject)
             # Premium : un nombre d’essais pour toute la période (15, 25 ou 40 selon la formule), sans limite par jour.
-            # Puis, une fois ceux-ci utilisés, les essais achetés en plus (paquets de 10, sans date limite).
+            # Puis, une fois ceux-ci utilisés, les essais achetés en plus (paquets de 12, sans date limite).
             balance = speaking_balance(request.user)
             if balance is not None:
                 if balance["plan_left"] <= 0 and balance["extra_left"] <= 0:
                     raise Throttled(detail=(
                         f"Vous avez utilisé les {balance['plan_total']} essais d’oral de votre abonnement. "
-                        "Achetez 10 essais de plus ou prolongez votre Premium dans Mon profil."
+                        "Achetez 12 essais de plus ou prolongez votre Premium dans Mon profil."
                     ))
                 saved = SpeakingSession.objects.create(
                     user=request.user, subject=subject, mode=data.validated_data["mode"],

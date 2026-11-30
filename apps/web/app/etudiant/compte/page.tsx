@@ -48,10 +48,10 @@ function Connected({ profile, busy, act, setMessage }: { profile: Profile; busy:
         hint: premium ? (sub.extra_attempts_left ? `Dont ${sub.extra_attempts_left} achetés en plus, sans date limite` : "Une tâche = un essai, jusqu’à la fin de la formule") : sub.free_trial_left ? "Une tâche 1 offerte sans Premium" : "Essai offert utilisé : passez au Premium" },
       { label: "Identifiant", value: <span className="summary-email">{profile.email}</span>, hint: "Adresse de connexion" },
     ]} />
-    {premium && sub.speaking_attempts_left === 0 && <div className="app-notice"><Icon name="mic" size={18} /><p>Vous n’avez plus d’essais d’oral. Achetez 10 essais de plus, sans date limite, ou prolongez votre Premium.</p></div>}
+    {premium && sub.speaking_attempts_left === 0 && <div className="app-notice"><Icon name="mic" size={18} /><p>Vous n’avez plus d’essais d’oral. Achetez 12 essais de plus, sans date limite, ou prolongez votre Premium.</p></div>}
     <div className="subscription-actions">
       <Link className="button button-primary" href="/etudiant/tarifs"><Icon name="trophy" size={15} />{{ premium: "Prolonger mon abonnement", expired: "Renouveler mon Premium", free: "Passer au Premium" }[sub.status]}</Link>
-      {premium && sub.speaking_attempts_left === 0 && <Link className="button button-secondary" href="/etudiant/tarifs#essais"><Icon name="mic" size={15} />Acheter 10 essais d’oral</Link>}
+      {premium && sub.speaking_attempts_left === 0 && <Link className="button button-secondary" href="/etudiant/tarifs#essais"><Icon name="mic" size={15} />Acheter 12 essais d’oral</Link>}
     </div>
     <section className="student-card settings-card" aria-labelledby="reglages">
       <div className="card-title"><span className="skill-chip"><Icon name="sliders" size={18} /></span><h2 id="reglages">Réglages d’entraînement</h2></div>
