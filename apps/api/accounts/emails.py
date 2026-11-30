@@ -5,6 +5,7 @@ Les liens pointent toujours vers PUBLIC_WEB_ORIGIN, jamais vers l’hôte de la 
 """
 
 import logging
+import threading
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -78,6 +79,27 @@ def send(kind, user, *, required=False, **context):
         if required:
             raise
         logger.warning("Courriel « %s » non envoyé au compte %s", kind, user.pk, exc_info=True)
+
+
+def in_background(task, *args):
+    """Lance un envoi sans faire attendre la réponse HTTP (fil séparé, sa propre connexion à la base).
+
+    Avec le serveur d’e-mails de test (locmem), l’envoi reste immédiat pour que les tests le voient."""
+    if "locmem" in settings.EMAIL_BACKEND:
+        task(*args)
+        return
+
+    def run():
+        from django.db import connection
+
+        try:
+            task(*args)
+        except Exception:
+            logger.warning("Envoi en arrière-plan échoué", exc_info=True)
+        finally:
+            connection.close()
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def device_label(user_agent):

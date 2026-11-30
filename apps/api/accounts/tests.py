@@ -69,7 +69,11 @@ class AccountTests(TestCase):
             EmailVerification.objects.get(user=user).digest,
             hashlib.sha256(token.encode()).hexdigest(),
         )
-        self.assertNotIn(token, str(self.request("register", self.payload).data))
+        again = self.request("register", self.payload)
+        self.assertNotIn(token, str(again.data))
+        # Adresse déjà inscrite : l’étudiant est prévenu, aucun nouveau compte ni message.
+        self.assertEqual((again.status_code, again.data["taken"]), (400, True))
+        self.assertEqual(User.objects.filter(email__iexact=self.payload["email"]).count(), 1)
         self.assertEqual(len(mail.outbox), 1)
 
     def test_csrf_required_even_anonymous_registration_login_verification(self):
@@ -94,7 +98,7 @@ class AccountTests(TestCase):
             self.request(
                 "register", {**self.payload, "email": "ETUDIANT@example.test"}
             ).status_code,
-            202,
+            400,
         )
         self.assertEqual(User.objects.count(), 1)
         with self.assertRaises(IntegrityError), transaction.atomic():

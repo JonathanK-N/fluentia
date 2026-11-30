@@ -30,6 +30,6 @@ it("présente les quatre épreuves, les deux offres et des liens d’inscription
   const signups = screen.getAllByRole("link", { name: /Créer mon compte gratuit/ });
   expect(signups.length).toBeGreaterThan(1);
   for (const link of signups) expect(link).toHaveAttribute("href", "/etudiant/compte#inscription");
-  expect(screen.getByRole("link", { name: "Passer à Premium" })).toHaveAttribute("href", "/etudiant/compte#abonnement");
+  expect(screen.getByRole("link", { name: "Passer à Premium" })).toHaveAttribute("href", "/etudiant/tarifs");
   expect(screen.queryByText(/en développement|à confirmer|en préparation/i)).toBeNull();
 });

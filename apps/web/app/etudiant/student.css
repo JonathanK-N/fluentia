@@ -1047,3 +1047,7 @@ html[data-exam-focus] .shell-content.student-space:has(.seance-qcm) { padding-bo
 .premium-extra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; padding: 1.1rem; border-radius: var(--radius); background: var(--lavender); border: 1px solid var(--indigo); }
 .premium-extra > div { flex: 1 1 18rem; }
 .student-space .premium-extra h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.premium-extra { margin-top: 1.25rem; background: var(--surface); border-color: var(--border); }
+.premium-extra[data-empty] { background: var(--lavender); border-color: var(--indigo); }
+.subscription-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.tarifs-back { margin-top: 1.5rem; }

@@ -21,12 +21,12 @@ export default function PaymentPage() {
     let active = true;
     (async () => {
       // Le webhook de Stripe peut arriver quelques secondes après le retour : on revérifie un instant.
-      for (let attempt = 0; attempt < 6 && active; attempt++) {
+      for (let attempt = 0; attempt < 12 && active; attempt++) {
         try {
           const data = await api<Receipt>(`auth/billing/checkout/${encodeURIComponent(session)}/`);
-          if (data.status === "paid") { if (active) { setReceipt(data); setState("paid"); await refresh(); } return; }
+          if (data.status === "paid") { if (active) { setReceipt(data); setState("paid"); refresh(); } return; }
         } catch { /* nouvel essai dans un instant */ }
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        await new Promise(resolve => setTimeout(resolve, 1000));
       }
       if (active) setState("pending");
     })();

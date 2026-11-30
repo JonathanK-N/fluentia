@@ -29,6 +29,7 @@ from rest_framework import serializers
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from . import emails
 from .models import Payment, Subscription
 from .views import SecureView
 
@@ -114,7 +115,7 @@ def open_checkout(user, plan):
         "line_items[0][price_data][product_data][description]": description,
         # Page de confirmation : elle vérifie le paiement puis affiche le reçu.
         "success_url": f"{origin}/etudiant/paiement?seance={{CHECKOUT_SESSION_ID}}",
-        "cancel_url": f"{origin}/etudiant/compte?paiement=annule#abonnement",
+        "cancel_url": f"{origin}/etudiant/tarifs?paiement=annule",
     })
     Payment.objects.create(user=user, email=user.email, plan=plan, amount=price_of(plan), currency=CURRENCY, stripe_session=session["id"])
     return session["url"]
@@ -147,14 +148,13 @@ def activate(session):
                 sub.plan = payment.plan
                 sub.premium_until = start + timedelta(days=Subscription.DAYS[payment.plan])
             sub.save()
-            transaction.on_commit(lambda: receipt(payment, sub))
+            # Envoyé en arrière-plan : la page « Paiement reçu » n’attend pas le serveur d’e-mails.
+            transaction.on_commit(lambda: emails.in_background(receipt, payment, sub))
     return payment
 
 
 def receipt(payment, sub):
     """Reçu du paiement par e-mail : ce qui a été acheté, le montant et la date de fin du Premium."""
-    from . import emails
-
     if payment.plan == EXTRA:
         item, detail = f"{EXTRA_ATTEMPTS} essais d’oral", f"{EXTRA_ATTEMPTS} essais d’oral de plus avec l’examinateur IA, sans date limite."
     else:

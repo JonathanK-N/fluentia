@@ -67,6 +67,7 @@ function isActive(pathname: string, item: Item) {
 const accountLinks: Item[] = [
   { href: "/etudiant/compte", label: "Mon profil", icon: "user" },
   { href: "/etudiant/compte#abonnement", label: "Mon abonnement", icon: "trophy" },
+  { href: "/etudiant/tarifs", label: "Tarifs", icon: "layers" },
   { href: "/etudiant/progression", label: "Mes résultats", icon: "trend" },
   { href: "/etudiant/support", label: "Centre d’aide", icon: "help" },
 ];

@@ -4,7 +4,7 @@ export const SIGNUP = "/etudiant/compte#inscription";
 export const LOGIN = "/etudiant/compte";
 export const SUPPORT_EMAIL = "support@fluentia.ca";
 // Paiement en ligne par carte (Stripe) depuis « Mon abonnement ».
-export const PREMIUM_REQUEST = "/etudiant/compte#abonnement";
+export const PREMIUM_REQUEST = "/etudiant/tarifs";
 
 export const highlights = [
   { value: "4", label: "épreuves du TCF Canada" },

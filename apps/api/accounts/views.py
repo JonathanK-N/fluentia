@@ -49,6 +49,8 @@ GENERIC = (
 UNVERIFIED = (
     "Confirmez d’abord votre adresse e-mail : ouvrez le lien reçu dans votre boîte mail, puis connectez-vous."
 )
+# Choix produit : l’étudiant est prévenu qu’un compte existe déjà (limité à 20 essais par heure et par adresse IP).
+TAKEN = "Un compte existe déjà avec cette adresse e-mail. Connectez-vous, ou utilisez « Mot de passe oublié »."
 RESENT = "Si un compte attend sa confirmation, un nouveau lien vient d’être envoyé à cette adresse."
 
 
@@ -129,7 +131,7 @@ class RegisterView(SecureView):
         try:
             with transaction.atomic():
                 if User.objects.filter(email__iexact=email).exists():
-                    return Response({"detail": GENERIC}, status=202)
+                    return Response({"detail": TAKEN, "taken": True}, status=status.HTTP_400_BAD_REQUEST)
                 user.set_password(data.validated_data["password"])
                 user.save()
                 StudentProfile.objects.create(
@@ -138,7 +140,7 @@ class RegisterView(SecureView):
                 verification_mail(user)
         except IntegrityError:
             # La contrainte fonctionnelle protège aussi deux inscriptions simultanées.
-            return Response({"detail": GENERIC}, status=202)
+            return Response({"detail": TAKEN, "taken": True}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"detail": GENERIC}, status=status.HTTP_202_ACCEPTED)
 
 
